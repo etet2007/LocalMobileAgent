@@ -21,7 +21,7 @@ adb push tokens.txt "$model_dir/sensevoice-tokens.txt"
 
 ## 运行离线对照测试
 
-在测试设备开启飞行模式并关闭 Wi-Fi。测试会把应用切到前台，用同一批文字比较规则和 Gemma 的动作选择、参数提取、缺参追问与不支持指令。结果和每条指令的耗时在 logcat 的 `LocalModelsTest` 标签下。语音用例读取 16 kHz 单声道的 16 位小端 PCM，内容为「记一下周五带样机」，检查转写能否生成需要用户确认的便签动作。
+在测试设备开启飞行模式并关闭 Wi-Fi。每个用例运行时都会保持应用在前台。文字用例先比对规则和 Gemma 的动作选择、参数编码及内容、缺参追问与不支持指令。单独启动文字用例时，第一条 Gemma 的耗时包含进程内首次模型初始化，其余使用已加载的模型。逐条结果和耗时在 logcat 的 `LocalModelsTest` 标签下。语音用例读取 16 kHz 单声道的 16 位小端 PCM，内容为「记一下周五带样机」，检查转写能否生成需要用户确认的便签动作。
 
 ```sh
 say -v Tingting -r 165 -o /tmp/voice-command.aiff '记一下周五带样机'
@@ -29,7 +29,11 @@ ffmpeg -i /tmp/voice-command.aiff -ac 1 -ar 16000 -f s16le /tmp/voice-command.pc
 adb push /tmp/voice-command.pcm "$model_dir/voice-command.pcm"
 ./gradlew :app:assembleDebugAndroidTest
 adb install --no-streaming -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-adb shell am instrument -w -e class dev.localmobileagent.models.LocalModelsTest \
+adb shell am instrument -w \
+    -e class 'dev.localmobileagent.models.LocalModelsTest#reportsTextBaselineWithoutExecutingActions' \
+    dev.localmobileagent.test/androidx.test.runner.AndroidJUnitRunner
+adb shell am instrument -w \
+    -e class 'dev.localmobileagent.models.LocalModelsTest#transcribesPreparedPcmAndRequiresConfirmation' \
     dev.localmobileagent.test/androidx.test.runner.AndroidJUnitRunner
 adb logcat -d -s LocalModelsTest
 ```

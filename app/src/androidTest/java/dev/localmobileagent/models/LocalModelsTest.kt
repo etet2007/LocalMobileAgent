@@ -15,8 +15,8 @@ import dev.localmobileagent.harness.FakeIntentParser
 import dev.localmobileagent.harness.RegisteredAction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.AfterClass
-import org.junit.BeforeClass
+import org.junit.After
+import org.junit.Before
 import org.junit.Test
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -27,6 +27,7 @@ class LocalModelsTest {
     private val app = context.applicationContext as LocalMobileAgentApp
     private val models = app.modelFiles
     private val onDevice = app.intentParser
+    private var foreground: Activity? = null
     private val definitions = listOf(
         androidNoteAction(context),
         androidDialAction(context),
@@ -55,7 +56,11 @@ class LocalModelsTest {
                 val result = measureTimedValue { runCatching { parser.propose(sample.input, definitions) } }
                 val proposal = result.value.getOrNull()
                 val actual = when (proposal) {
-                    is ActionProposal.Call -> proposal.action to proposal.arguments.values.singleOrNull()
+                    is ActionProposal.Call -> {
+                        val argument = definitions.singleOrNull { it.id == proposal.action }?.argument
+                        val value = proposal.arguments.entries.singleOrNull()?.takeIf { it.key == argument }?.value
+                        proposal.action to value
+                    }
                     is ActionProposal.Clarify -> "clarify" to null
                     ActionProposal.Unsupported -> "unsupported" to null
                     null -> "parse_error" to result.value.exceptionOrNull()?.message
@@ -94,23 +99,20 @@ class LocalModelsTest {
 
     private data class Case(val input: String, val action: String, val argument: String? = null)
 
+    @Before
+    fun openApp() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        foreground = instrumentation.startActivitySync(
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
+
+    @After
+    fun closeApp() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { foreground?.finish() }
+    }
+
     companion object {
         private const val TAG = "LocalModelsTest"
-        private lateinit var foreground: Activity
-
-        @JvmStatic
-        @BeforeClass
-        fun openApp() {
-            val instrumentation = InstrumentationRegistry.getInstrumentation()
-            foreground = instrumentation.startActivitySync(
-                Intent(instrumentation.targetContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            )
-        }
-
-        @JvmStatic
-        @AfterClass
-        fun closeApp() {
-            InstrumentationRegistry.getInstrumentation().runOnMainSync { foreground.finish() }
-        }
     }
 }
