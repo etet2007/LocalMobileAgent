@@ -9,15 +9,29 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import dev.localmobileagent.actions.androidDialAction
 import dev.localmobileagent.actions.androidNoteAction
-import dev.localmobileagent.harness.FakeIntentParser
+import dev.localmobileagent.actions.androidOpenAppAction
+import dev.localmobileagent.models.SenseVoiceTranscriber
 import dev.localmobileagent.ui.ActionsScreen
 import dev.localmobileagent.ui.ActionsViewModel
 
 class MainActivity : ComponentActivity() {
     private val viewModel by viewModels<ActionsViewModel> {
         viewModelFactory {
-            initializer { ActionsViewModel(FakeIntentParser(), listOf(androidNoteAction(applicationContext))) }
+            initializer {
+                val app = application as LocalMobileAgentApp
+                ActionsViewModel(
+                    app.modelFiles,
+                    app.intentParser,
+                    SenseVoiceTranscriber(app.modelFiles),
+                    listOf(
+                        androidNoteAction(applicationContext),
+                        androidDialAction(applicationContext),
+                        androidOpenAppAction(applicationContext),
+                    ),
+                )
+            }
         }
     }
 
@@ -26,12 +40,17 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val state by viewModel.state.collectAsStateWithLifecycle()
-            ActionsScreen(state, viewModel::submit, viewModel::confirm, viewModel::cancelConfirmation)
+            ActionsScreen(state, viewModel)
         }
     }
 
     override fun onResume() {
         super.onResume()
-        viewModel.refreshActions()
+        viewModel.refreshAvailability()
+    }
+
+    override fun onStop() {
+        viewModel.cancelVoice()
+        super.onStop()
     }
 }

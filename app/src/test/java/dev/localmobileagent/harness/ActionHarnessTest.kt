@@ -1,5 +1,6 @@
 package dev.localmobileagent.harness
 
+import dev.localmobileagent.actions.normalizeDialNumber
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -96,6 +97,64 @@ class ActionHarnessTest {
 
         assertEquals(ActionResult.Unavailable.message, result.events.last().message)
         assertNull(result.pendingAction)
+    }
+
+    @Test
+    fun routesRegisteredPhoneActionsAndWaitsForConfirmation() {
+        val dial = ActionDefinition(DIAL_NUMBER, "打开系统拨号盘", "number", "电话号码")
+        val openApp = ActionDefinition(OPEN_APP, "打开应用", "appName", "应用名称")
+        val launched = mutableListOf<Pair<String, String>>()
+        val actions = listOf(dial, openApp).map { definition ->
+            RegisteredAction(definition, { true }) { argument ->
+                launched += definition.id to argument
+                handedOff
+            }
+        }
+        val harness = ActionHarness(FakeIntentParser(), listOf(action) + actions)
+
+        val dialing = harness.prepare("拨打 +1 (202) 555-0100")
+        val opening = harness.prepare("帮我打开 设置")
+        assertEquals(dial, dialing.pendingAction?.definition)
+        assertEquals(openApp, opening.pendingAction?.definition)
+        assertEquals(emptyList<Pair<String, String>>(), launched)
+
+        harness.confirm(dialing)
+        harness.confirm(harness.cancel(opening))
+        harness.confirm(opening)
+        assertEquals(listOf(DIAL_NUMBER to "+1 (202) 555-0100", OPEN_APP to "设置"), launched)
+    }
+
+    @Test
+    fun asksForMissingPhoneActionArguments() {
+        val dial = RegisteredAction(ActionDefinition(DIAL_NUMBER, "拨号", "number", "电话号码"), { true }) {
+            error("A missing phone number must not be dialed")
+        }
+        val openApp = RegisteredAction(ActionDefinition(OPEN_APP, "打开应用", "appName", "应用名称"), { true }) {
+            error("A missing app name must not be launched")
+        }
+        val harness = ActionHarness(FakeIntentParser(), listOf(dial, openApp))
+
+        assertEquals("要拨哪个号码？", harness.prepare("拨打").events.first().message)
+        assertEquals("要打开哪个应用？", harness.prepare("打开").events.first().message)
+    }
+
+    @Test
+    fun rejectsNonPhoneNumbersEvenWhenProposedByTheParser() {
+        val dial = RegisteredAction(
+            ActionDefinition(DIAL_NUMBER, "打开系统拨号盘", "number", "电话号码"),
+            isAvailable = { true },
+            validateArgument = { if (normalizeDialNumber(it) == null) "请输入电话号码" else null },
+        ) { error("An invalid number must not be dialed") }
+
+        for (invalid in listOf("小李", "*#06#", "tel:2025550100", "2025550100;123", "1234567890123456")) {
+            val parser = IntentParser { _, _ -> ActionProposal.Call(DIAL_NUMBER, mapOf("number" to invalid)) }
+            val harness = ActionHarness(parser, listOf(dial))
+            val result = harness.prepare("拨打号码")
+            assertEquals("请输入电话号码", result.events[1].message)
+            assertNotExecutable(harness, result)
+        }
+        assertEquals("+12025550100", normalizeDialNumber("+1 (202) 555-0100"))
+        assertEquals("01055550100", normalizeDialNumber("(010) 5555-0100"))
     }
 
     private fun assertNotExecutable(harness: ActionHarness, result: RunResult) {

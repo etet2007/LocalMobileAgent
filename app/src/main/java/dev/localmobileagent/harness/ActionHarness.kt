@@ -54,12 +54,14 @@ class ActionHarness(private val parser: IntentParser, actions: List<RegisteredAc
         RunResult(run.events.dropLast(1) + RunEvent(Stage.EXECUTION, message))
 
     private fun validate(proposal: ActionProposal.Call): RunResult {
-        val definition = actionsById[proposal.action]?.definition
+        val action = actionsById[proposal.action]
             ?: return stopped("收到动作提案", "未知动作，已拦截")
+        val definition = action.definition
         val argument = (proposal.arguments[definition.argument] as? String)?.trim()
         if (proposal.arguments.keys != setOf(definition.argument) || argument.isNullOrEmpty()) {
             return stopped(definition.label, "${definition.argumentLabel}必须是非空文本")
         }
+        action.validateArgument(argument)?.let { return stopped(definition.label, it) }
 
         return RunResult(
             listOf(
